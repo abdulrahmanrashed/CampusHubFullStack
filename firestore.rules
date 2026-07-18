@@ -1,0 +1,274 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Users — readable when signed in; writable by owner or follow-request updates
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(userId);
+      allow update: if isOwner(userId) || (
+        isSignedIn()
+        && request.auth.uid != userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followRequests'])
+        && (
+          (
+            request.auth.uid in request.resource.data.get('followRequests', [])
+            && !(request.auth.uid in resource.data.get('followRequests', []))
+          )
+          || (
+            request.auth.uid in resource.data.get('followRequests', [])
+            && !(request.auth.uid in request.resource.data.get('followRequests', []))
+          )
+        )
+      );
+      allow delete: if isOwner(userId);
+    }
+
+    // Posts
+    match /posts/{userId}/userPosts/{postId} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(userId);
+      allow update: if isSignedIn() && (
+        isOwner(userId)
+        || request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['viewsCount'])
+        || request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['commentsCount'])
+        || request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['viewsCount', 'commentsCount'])
+      );
+      allow delete: if isOwner(userId);
+    }
+
+    // Following feed copies
+    match /feeds/{userId}/userFeed/{postId} {
+      allow read: if isOwner(userId);
+      allow write: if isSignedIn();
+    }
+
+    // Likes
+    match /likes/{postId}/postLikes/{likerId} {
+      allow read: if isSignedIn();
+      allow create, delete: if isOwner(likerId);
+    }
+
+    match /likesUn/{postId}/likes/{likerId} {
+      allow read: if isSignedIn();
+      allow create, delete: if isOwner(likerId);
+    }
+
+    // Followers / following
+    match /followers/{userId}/Followers/{followerId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+
+    match /following/{userId}/Following/{followingId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+
+    // Comments
+    match /comments/{commentId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.likesCount == 0;
+      allow update: if isSignedIn() && (
+        resource.data.userId == request.auth.uid
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount'])
+      );
+      allow delete: if isSignedIn()
+        && resource.data.userId == request.auth.uid;
+    }
+
+    match /commentLikes/{commentId}/likes/{userId} {
+      allow read: if isSignedIn();
+      allow create, delete: if isOwner(userId);
+    }
+
+    // Books marketplace
+    match /books/{bookId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.authorId == request.auth.uid;
+      allow update, delete: if isSignedIn()
+        && resource.data.authorId == request.auth.uid;
+    }
+
+    // Universities
+    match /universities/{universityId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update, delete: if isSignedIn();
+    }
+
+    match /universityPosts/{universityId}/userPostsUniversity/{postId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.authorId == request.auth.uid;
+      allow update: if isSignedIn() && (
+        resource.data.authorId == request.auth.uid
+        || request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['viewsCount'])
+        || request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['commentsCount'])
+        || request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['viewsCount', 'commentsCount'])
+      );
+      allow delete: if isSignedIn()
+        && resource.data.authorId == request.auth.uid;
+    }
+
+    match /franklyUniversity/{authorId}/userFranklyUniversity/{postId} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(authorId);
+      allow update, delete: if isOwner(authorId);
+    }
+
+    match /majorUniversity/{authorId}/userMajorUniversity/{majorId} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(authorId);
+      allow update, delete: if isOwner(authorId);
+    }
+
+    match /university_files/{fileId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.uploadedBy == request.auth.uid
+        && request.resource.data.fileName is string
+        && request.resource.data.major is string
+        && request.resource.data.fileUrl is string;
+      allow update, delete: if isSignedIn()
+        && resource.data.uploadedBy == request.auth.uid;
+    }
+
+    match /professor_reviews/{reviewId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.professorName is string
+        && request.resource.data.courseName is string
+        && request.resource.data.courseMajor is string
+        && request.resource.data.reviewDetails is string
+        && request.resource.data.stars is int
+        && request.resource.data.stars >= 1
+        && request.resource.data.stars <= 5;
+      allow update, delete: if isSignedIn()
+        && resource.data.authorId == request.auth.uid;
+    }
+
+    match /university_announcements/{announcementId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.category is string
+        && request.resource.data.content is string;
+      allow update: if isSignedIn() && (
+        resource.data.authorId == request.auth.uid
+        || request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['likesCount', 'dislikesCount'])
+        || request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['commentsCount'])
+        || request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['likesCount', 'dislikesCount', 'commentsCount'])
+      );
+      allow delete: if isSignedIn()
+        && resource.data.authorId == request.auth.uid;
+    }
+
+    match /announcementReactions/{announcementId}/reactions/{userId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isOwner(userId);
+    }
+
+    match /subscribeUniversity/{userId}/subscribe/{universityId} {
+      allow read: if isSignedIn();
+      allow write: if isOwner(userId);
+    }
+
+    function isChatParticipant(chatId) {
+      return isSignedIn()
+        && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds;
+    }
+
+    match /chats/{chatId} {
+      allow read: if isSignedIn()
+        && request.auth.uid in resource.data.participantIds;
+      allow create: if isSignedIn()
+        && request.auth.uid in request.resource.data.participantIds
+        && request.resource.data.participantIds.size() == 2;
+      allow update: if isSignedIn()
+        && request.auth.uid in resource.data.participantIds;
+
+      match /messages/{messageId} {
+        allow read: if isChatParticipant(chatId);
+        allow create: if isChatParticipant(chatId)
+          && request.resource.data.senderId == request.auth.uid;
+        allow update: if isChatParticipant(chatId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      }
+    }
+
+    function groupDoc(groupId) {
+      return get(/databases/$(database)/documents/groups/$(groupId)).data;
+    }
+
+    function isGroupMember(groupId) {
+      return isSignedIn()
+        && request.auth.uid in groupDoc(groupId).members;
+    }
+
+    function isGroupAdmin(groupId) {
+      return isSignedIn()
+        && request.auth.uid == groupDoc(groupId).adminId;
+    }
+
+    match /groups/{groupId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid in resource.data.members
+        || resource.data.type == 'study'
+      );
+
+      allow create: if isSignedIn()
+        && request.resource.data.adminId == request.auth.uid
+        && request.auth.uid in request.resource.data.members;
+
+      allow update: if isSignedIn() && (
+        resource.data.adminId == request.auth.uid
+        || (
+          resource.data.type == 'study'
+          && !(request.auth.uid in resource.data.bannedMembers)
+          && request.auth.uid in request.resource.data.members
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+        )
+        || (
+          request.auth.uid in resource.data.members
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage', 'lastMessageTime'])
+        )
+      );
+
+      match /messages/{messageId} {
+        allow read: if isGroupMember(groupId);
+        allow create: if isGroupMember(groupId)
+          && request.resource.data.senderId == request.auth.uid
+          && (
+            groupDoc(groupId).isFrozen != true
+            || isGroupAdmin(groupId)
+          );
+        allow update: if isGroupMember(groupId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      }
+    }
+  }
+}
